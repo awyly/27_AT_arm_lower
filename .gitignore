@@ -5,16 +5,26 @@ CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 compile_commands.json
+install_manifest.txt
+
+# Ninja build files
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
 
 # Compiled firmware and intermediate files
 *.o
 *.obj
-*.a
+*.d
 *.elf
 *.hex
 *.bin
 *.map
 *.su
+
+# Local CMake configuration
+CMakeUserPresets.json
 
 # OS-generated files
 .DS_Store
