@@ -1,0 +1,21 @@
+# CMake build output
+/build/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Compiled firmware and intermediate files
+*.o
+*.obj
+*.a
+*.elf
+*.hex
+*.bin
+*.map
+*.su
+
+# OS-generated files
+.DS_Store
+Thumbs.db
