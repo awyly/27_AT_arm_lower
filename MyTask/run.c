@@ -20,16 +20,17 @@ RobotArm_t robot_arm =
             .pid_out = 0.0f,
             .output_limit = 1000.0f
         },
+        // M2006 实测值（1 ms 周期，转子 ±200 rpm）。积分限幅 8000 对应 I 项 ±400。
         .vel_pid = {
-            .Kp = 0.0f,
-            .Ki = 0.0f,
+            .Kp = 3.5f,
+            .Ki = 0.05f,
             .Kd = 0.0f,
-            .limit = 0.0f,
+            .limit = 8000.0f,
             .error_now = 0.0f,
             .error_last = 0.0f,
             .error_inter = 0.0f,
             .pid_out = 0.0f,
-            .output_limit = 1000.0f
+            .output_limit = 2000.0f
         }
     }
 };
@@ -57,7 +58,7 @@ RobStrideControl_t right_arm_control[2] = {
 };
 
 float gimbal_target_angle = 0.0f;  //云台期望角度
-float exp_speed = 500.0f;
+float exp_speed = 200.0f;
 int16_t gimbal_current[4] = {0};
 int16_t stop_current[4] = {0};
 float cur_angle;
@@ -94,7 +95,7 @@ void MotorInit(void)
 void MotorControlTask(void *pvParameters)
 {
     MotorInit();
-   
+    TickType_t last_wake_time = xTaskGetTickCount();
     for(;;)
     {
         cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
@@ -107,8 +108,8 @@ void MotorControlTask(void *pvParameters)
         // PID_Control2(robot_arm.gimbal.motor.Speed, 
         //     robot_arm.gimbal.pos_pid.pid_out,
         //     &robot_arm.gimbal.vel_pid);
-        if (cur_angle > 30.0f)   exp_speed = -500.0f;
-        else if (cur_angle < -30.0f) exp_speed = 500.0f;
+        if (cur_angle > 30.0f)   exp_speed = -200.0f;
+        else if (cur_angle < -30.0f) exp_speed = 200.0f;
         
         PID_Control2(
             robot_arm.gimbal.motor.Speed, 
@@ -120,27 +121,27 @@ void MotorControlTask(void *pvParameters)
             MotorSend(robot_arm.gimbal.hcan, 0x200, stop_current);
         else
             MotorSend(robot_arm.gimbal.hcan, 0x200, gimbal_current);
-        vTaskDelay(pdMS_TO_TICKS(2));
+        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
       
-        //灵足EL05
-        for (int i = 0; i < ARM_MOTOR_NUM; i++)
-        {
-            RobStrideMotionControl(
-                &robot_arm.left_arm[i], 
-                left_arm_control[i].torque, 
-                left_arm_control[i].angle, 
-                left_arm_control[i].omega, 
-                left_arm_control[i].kp, 
-                left_arm_control[i].kd);
-            RobStrideMotionControl(
-                &robot_arm.right_arm[i], 
-                right_arm_control[i].torque, 
-                right_arm_control[i].angle, 
-                right_arm_control[i].omega, 
-                right_arm_control[i].kp, 
-                right_arm_control[i].kd);    
-        }
-        vTaskDelay(pdMS_TO_TICKS(4));
+        // //灵足EL05
+        // for (int i = 0; i < ARM_MOTOR_NUM; i++)
+        // {
+        //     RobStrideMotionControl(
+        //         &robot_arm.left_arm[i],
+        //         left_arm_control[i].torque,
+        //         left_arm_control[i].angle,
+        //         left_arm_control[i].omega,
+        //         left_arm_control[i].kp,
+        //         left_arm_control[i].kd);
+        //     RobStrideMotionControl(
+        //         &robot_arm.right_arm[i],
+        //         right_arm_control[i].torque,
+        //         right_arm_control[i].angle,
+        //         right_arm_control[i].omega,
+        //         right_arm_control[i].kp,
+        //         right_arm_control[i].kd);
+        // }
+        // vTaskDelay(pdMS_TO_TICKS(4));
     }
 }
 
