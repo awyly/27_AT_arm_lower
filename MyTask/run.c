@@ -10,7 +10,7 @@ RobotArm_t robot_arm =
         .hcan = &hcan1,
         .ID = 0x03,
         .pos_pid = {
-            .Kp = 0.0f,
+            .Kp = 1.5f,
             .Ki = 0.0f,
             .Kd = 0.0f,
             .limit = 0.0f,
@@ -18,7 +18,7 @@ RobotArm_t robot_arm =
             .error_last = 0.0f,
             .error_inter = 0.0f,
             .pid_out = 0.0f,
-            .output_limit = 1000.0f
+            .output_limit = 7000.0f
         },
         // M2006 实测值（1 ms 周期，转子 ±200 rpm）。积分限幅 8000 对应 I 项 ±400。
         .vel_pid = {
@@ -101,20 +101,20 @@ void MotorControlTask(void *pvParameters)
         cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
        
         //2006
-        // PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
-        //     robot_arm.gimbal.offset * 0.0439453125f + 
-        //     gimbal_target_angle * 4.0f,    
-        //     &robot_arm.gimbal.pos_pid);
-        // PID_Control2(robot_arm.gimbal.motor.Speed, 
-        //     robot_arm.gimbal.pos_pid.pid_out,
-        //     &robot_arm.gimbal.vel_pid);
-        if (cur_angle > 30.0f)   exp_speed = -200.0f;
-        else if (cur_angle < -30.0f) exp_speed = 200.0f;
-        
-        PID_Control2(
-            robot_arm.gimbal.motor.Speed, 
-            exp_speed,
+        PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
+            robot_arm.gimbal.offset * 0.0439453125f + 
+            gimbal_target_angle * 144.0f,    
+            &robot_arm.gimbal.pos_pid);
+        PID_Control2(robot_arm.gimbal.motor.Speed, 
+            robot_arm.gimbal.pos_pid.pid_out,
             &robot_arm.gimbal.vel_pid);
+        // if (cur_angle > 30.0f)   exp_speed = -200.0f;
+        // else if (cur_angle < -30.0f) exp_speed = 200.0f;
+        
+        // PID_Control2(
+        //     robot_arm.gimbal.motor.Speed, 
+        //     exp_speed,
+        //     &robot_arm.gimbal.vel_pid);
         gimbal_current[2] = (int16_t)robot_arm.gimbal.vel_pid.pid_out;
 
         if (!robot_arm.gimbal.ready)
