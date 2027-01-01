@@ -102,7 +102,7 @@ int main(void)
   HAL_CAN_ActivateNotification(&hcan2,CAN_IT_RX_FIFO1_MSG_PENDING);
   HAL_CAN_Start(&hcan1);
   HAL_CAN_Start(&hcan2);
-
+  HAL_Delay(2000);
   /* USER CODE END 2 */
 
   /* Call init function for freertos objects (in cmsis_os2.c) */

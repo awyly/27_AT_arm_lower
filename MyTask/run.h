@@ -12,6 +12,7 @@
 
 #pragma pack(pop)
 typedef struct{
+    float offset;
     float torque;
     float angle;
     float omega;

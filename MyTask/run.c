@@ -18,7 +18,7 @@ RobotArm_t robot_arm =
             .error_last = 0.0f,
             .error_inter = 0.0f,
             .pid_out = 0.0f,
-            .output_limit = 7000.0f
+            .output_limit = 10000.0f
         },
         // M2006 实测值（1 ms 周期，转子 ±200 rpm）。积分限幅 8000 对应 I 项 ±400。
         .vel_pid = {
@@ -30,7 +30,7 @@ RobotArm_t robot_arm =
             .error_last = 0.0f,
             .error_inter = 0.0f,
             .pid_out = 0.0f,
-            .output_limit = 2000.0f
+            .output_limit = 4000.0f
         }
     }
 };
@@ -101,13 +101,13 @@ void MotorControlTask(void *pvParameters)
         cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
        
         //2006
-        PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
-            robot_arm.gimbal.offset * 0.0439453125f + 
-            gimbal_target_angle * 144.0f,    
-            &robot_arm.gimbal.pos_pid);
-        PID_Control2(robot_arm.gimbal.motor.Speed, 
-            robot_arm.gimbal.pos_pid.pid_out,
-            &robot_arm.gimbal.vel_pid);
+        // PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
+        //     robot_arm.gimbal.offset * 0.0439453125f + 
+        //     gimbal_target_angle * 144.0f,    
+        //     &robot_arm.gimbal.pos_pid);
+        // PID_Control2(robot_arm.gimbal.motor.Speed, 
+        //     robot_arm.gimbal.pos_pid.pid_out,
+        //     &robot_arm.gimbal.vel_pid);
         // if (cur_angle > 30.0f)   exp_speed = -200.0f;
         // else if (cur_angle < -30.0f) exp_speed = 200.0f;
         
@@ -115,33 +115,33 @@ void MotorControlTask(void *pvParameters)
         //     robot_arm.gimbal.motor.Speed, 
         //     exp_speed,
         //     &robot_arm.gimbal.vel_pid);
-        gimbal_current[2] = (int16_t)robot_arm.gimbal.vel_pid.pid_out;
+        // gimbal_current[2] = (int16_t)robot_arm.gimbal.vel_pid.pid_out;
 
-        if (!robot_arm.gimbal.ready)
-            MotorSend(robot_arm.gimbal.hcan, 0x200, stop_current);
-        else
-            MotorSend(robot_arm.gimbal.hcan, 0x200, gimbal_current);
-        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+        // if (!robot_arm.gimbal.ready)
+        //     MotorSend(robot_arm.gimbal.hcan, 0x200, stop_current);
+        // else
+        //     MotorSend(robot_arm.gimbal.hcan, 0x200, gimbal_current);
+        // vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
       
-        // //灵足EL05
-        // for (int i = 0; i < ARM_MOTOR_NUM; i++)
-        // {
-        //     RobStrideMotionControl(
-        //         &robot_arm.left_arm[i],
-        //         left_arm_control[i].torque,
-        //         left_arm_control[i].angle,
-        //         left_arm_control[i].omega,
-        //         left_arm_control[i].kp,
-        //         left_arm_control[i].kd);
-        //     RobStrideMotionControl(
-        //         &robot_arm.right_arm[i],
-        //         right_arm_control[i].torque,
-        //         right_arm_control[i].angle,
-        //         right_arm_control[i].omega,
-        //         right_arm_control[i].kp,
-        //         right_arm_control[i].kd);
-        // }
-        // vTaskDelay(pdMS_TO_TICKS(4));
+        //灵足EL05
+        for (int i = 0; i < ARM_MOTOR_NUM; i++)
+        {
+            RobStrideMotionControl(
+                &robot_arm.left_arm[i],
+                left_arm_control[i].torque,
+                left_arm_control[i].angle + left_arm_control[i].offset,
+                left_arm_control[i].omega,
+                left_arm_control[i].kp,
+                left_arm_control[i].kd);
+            RobStrideMotionControl(
+                &robot_arm.right_arm[i],
+                right_arm_control[i].torque,
+                right_arm_control[i].angle + right_arm_control[i].offset,
+                right_arm_control[i].omega,
+                right_arm_control[i].kp,
+                right_arm_control[i].kd);
+        }
+        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
     }
 }
 
