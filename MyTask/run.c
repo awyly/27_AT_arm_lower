@@ -3,6 +3,7 @@
 
 #define ARM_MOTOR_NUM 2
 #define DEG_TO_RAD 3.1415926/180.0f
+#define RAD_TO_DEG 180.0f/3.1415926
 
 RobotArm_t robot_arm = 
 {
@@ -35,21 +36,23 @@ RobotArm_t robot_arm =
     }
 };
 
-RobStrideControl_t left_arm_control[2] = {  //TODO:此处对PD进行初始化
+RobStrideControl_t left_arm_control[2] = {  //上位机发送数据做限幅，对于左臂(同步带)，小臂期望正方向角度不得超过0.8弧度，负方向不允许，为0
     {
-        .kp = 0.0f,
-        .kd = 0.0f
+        .kp = 15.0f,     //大臂
+        .kd = 1.0f,
+        .offset = 1.00f
     },
-    {
-        .kp = 0.0f,
-        .kd = 0.0f
+    {   
+        .kp = 35.0f,    //小臂      
+        .kd = 1.4f,
+        .offset = 3.60f
     }
 };
 
 RobStrideControl_t right_arm_control[2] = {
     {
         .kp = 0.0f,
-        .kd = 0.0f
+        .kd = 0.0f,
     },
     {
         .kp = 0.0f,
@@ -58,19 +61,20 @@ RobStrideControl_t right_arm_control[2] = {
 };
 
 float gimbal_target_angle = 0.0f;  //云台期望角度
-float exp_speed = 200.0f;
+
 int16_t gimbal_current[4] = {0};
 int16_t stop_current[4] = {0};
+
 float cur_angle;
 
 void MotorInit(void)
 {
     //ID为1代表大臂，为2代表小臂
-    RobStrideInit(&robot_arm.left_arm[0], &hcan1, 0x01, RobStride_EL05);
-    RobStrideInit(&robot_arm.left_arm[1], &hcan1, 0x02, RobStride_EL05);
-    RobStrideInit(&robot_arm.right_arm[0], &hcan2, 0x01, RobStride_EL05);
-    RobStrideInit(&robot_arm.right_arm[1], &hcan2, 0x02, RobStride_EL05);
-
+    for (uint8_t i = 0; i < ARM_MOTOR_NUM; i++)
+    {
+        RobStrideInit(&robot_arm.left_arm[i], &hcan1, 0x01 + i, RobStride_EL05);
+        RobStrideInit(&robot_arm.right_arm[i], &hcan2, 0x01 + i, RobStride_EL05);
+    }
    
     for (uint8_t j = 0; j < ARM_MOTOR_NUM; j++)
     {
@@ -98,8 +102,8 @@ void MotorControlTask(void *pvParameters)
     TickType_t last_wake_time = xTaskGetTickCount();
     for(;;)
     {
-        cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
-       
+        // cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
+       cur_angle = robot_arm.left_arm[0].state.rad - left_arm_control[0].offset;
         //2006
         // PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
         //     robot_arm.gimbal.offset * 0.0439453125f + 
@@ -124,24 +128,40 @@ void MotorControlTask(void *pvParameters)
         // vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
       
         //灵足EL05
-        for (int i = 0; i < ARM_MOTOR_NUM; i++)
-        {
+       
             RobStrideMotionControl(
-                &robot_arm.left_arm[i],
-                left_arm_control[i].torque,
-                left_arm_control[i].angle + left_arm_control[i].offset,
-                left_arm_control[i].omega,
-                left_arm_control[i].kp,
-                left_arm_control[i].kd);
+                &robot_arm.left_arm[0],
+                left_arm_control[0].torque,
+                left_arm_control[0].angle + left_arm_control[0].offset,
+                left_arm_control[0].omega,
+                left_arm_control[0].kp,
+                left_arm_control[0].kd);
             RobStrideMotionControl(
-                &robot_arm.right_arm[i],
-                right_arm_control[i].torque,
-                right_arm_control[i].angle + right_arm_control[i].offset,
-                right_arm_control[i].omega,
-                right_arm_control[i].kp,
-                right_arm_control[i].kd);
-        }
-        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+                &robot_arm.left_arm[1],
+                left_arm_control[1].torque,
+                left_arm_control[1].angle + left_arm_control[1].offset - (robot_arm.left_arm[0].state.rad - left_arm_control[0].offset),
+                left_arm_control[1].omega,
+                left_arm_control[1].kp,
+                left_arm_control[1].kd);
+            vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+
+            RobStrideMotionControl(
+                &robot_arm.right_arm[0],
+                right_arm_control[0].torque,
+                right_arm_control[0].angle + right_arm_control[0].offset,
+                right_arm_control[0].omega,
+                right_arm_control[0].kp,
+                right_arm_control[0].kd);
+            RobStrideMotionControl(
+                &robot_arm.right_arm[1],
+                right_arm_control[1].torque,
+                right_arm_control[1].angle + right_arm_control[1].offset,
+                right_arm_control[1].omega,
+                right_arm_control[1].kp,
+                right_arm_control[1].kd);
+           
+            vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+        
     }
 }
 
