@@ -8,13 +8,22 @@
 
 
 #pragma pack(push, 1)
-//TODO:与上位机通信的数据包
+
+typedef struct{
+    uint8_t header; //0xAA
+    float gimbal_rad;
+    float left_arm_rad[2];
+    float right_arm_rad[2];
+    uint16_t checksum; // 5 个 float 的 20 字节累加和，小端，不含帧头和帧尾
+    uint8_t tail;   //0x55
+} DataPacket_t;
 
 #pragma pack(pop)
+
 typedef struct{
     float offset;
     float torque;
-    float angle;
+    float rad;
     float omega;
     float kp;
     float kd;
@@ -28,6 +37,9 @@ typedef struct
 } RobotArm_t;
 
 
+extern volatile uint8_t usb_recv_timeout;
+
+void MotorRecvTask(void *pvParameters);
 void MotorInit(void);
 void MotorControlTask(void *pvParameters);
 

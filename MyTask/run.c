@@ -1,9 +1,11 @@
 #include "cmsis_os.h"
 #include "run.h"
+#include "usb_trans.h"
+#include <string.h>
 
 #define ARM_MOTOR_NUM 2
-#define DEG_TO_RAD 3.1415926/180.0f
-#define RAD_TO_DEG 180.0f/3.1415926
+#define RAD_TO_DEG (180.0f / 3.1415926f)
+#define EL05_DAMPING_KD 1.0f
 
 RobotArm_t robot_arm = 
 {
@@ -38,12 +40,12 @@ RobotArm_t robot_arm =
 
 RobStrideControl_t left_arm_control[2] = {  //上位机发送数据做限幅，对于左臂(同步带)，小臂期望正方向角度不得超过0.8弧度，负方向不允许，为0
     {
-        .kp = 15.0f,     //大臂
+        .kp = 15.0f,     //大臂 kp 15 kd 1.0
         .kd = 1.0f,
         .offset = 1.00f
     },
     {   
-        .kp = 35.0f,    //小臂      
+        .kp = 35.0f,    //小臂  kp 35 kd 1.4
         .kd = 1.4f,
         .offset = 3.60f
     }
@@ -65,7 +67,70 @@ float gimbal_target_angle = 0.0f;  //云台期望角度
 int16_t gimbal_current[4] = {0};
 int16_t stop_current[4] = {0};
 
-float cur_angle;
+static SemaphoreHandle_t cdc_recv_semphr;
+static DataPacket_t arm_target;
+volatile uint8_t usb_recv_timeout = 0;
+
+static void CDC_Recv_Cb(uint8_t *src, uint16_t size)
+{
+    const DataPacket_t *packet = (const DataPacket_t *)src;
+    if (size == sizeof(DataPacket_t) && packet->header == 0xAA && packet->tail == 0x55)
+    {
+        uint16_t checksum = 0;
+        for (uint8_t i = 1; i <= 20; i++)
+            checksum += src[i];
+
+        if (checksum == packet->checksum)
+        {
+            memcpy(&arm_target, src, sizeof(DataPacket_t));
+            xSemaphoreGive(cdc_recv_semphr);
+        }
+    }
+}
+
+void MotorRecvTask(void *pvParameters)
+{
+    cdc_recv_semphr = xSemaphoreCreateBinary();
+    USB_CDC_Init(CDC_Recv_Cb, NULL, NULL);
+
+    TickType_t wait = portMAX_DELAY; // 收到首帧后开始计时
+    for (;;)
+    {
+        if (xSemaphoreTake(cdc_recv_semphr, wait) == pdPASS)
+        {
+            taskENTER_CRITICAL();
+
+            gimbal_target_angle = arm_target.gimbal_rad * RAD_TO_DEG; 
+            for (uint8_t i = 0; i < ARM_MOTOR_NUM; i++)
+            {
+                left_arm_control[i].rad = arm_target.left_arm_rad[i];
+                right_arm_control[i].rad = arm_target.right_arm_rad[i];
+            }
+            limit(left_arm_control[1].rad, 0.75f, 0.0f);
+            limit(right_arm_control[1].rad, 0.75f, 0.0f);
+            usb_recv_timeout = 0;
+            
+            taskEXIT_CRITICAL();
+            wait = pdMS_TO_TICKS(100);
+        }
+        else
+        {
+            // 超时只锁存云台角度，保存各关节增益后切换至阻尼模式。
+            taskENTER_CRITICAL();
+            gimbal_target_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f;
+            for (uint8_t i = 0; i < ARM_MOTOR_NUM; i++)
+            {
+                left_arm_control[i].kp = 0.0f;
+                left_arm_control[i].kd = EL05_DAMPING_KD;
+                right_arm_control[i].kp = 0.0f;
+                right_arm_control[i].kd = EL05_DAMPING_KD;
+            }
+            usb_recv_timeout = 1;
+            taskEXIT_CRITICAL();
+            wait = portMAX_DELAY;
+        }
+    }
+}
 
 void MotorInit(void)
 {
@@ -102,66 +167,54 @@ void MotorControlTask(void *pvParameters)
     TickType_t last_wake_time = xTaskGetTickCount();
     for(;;)
     {
-        // cur_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f; //36*4=144:云台同步带传动比为4:1,2006减速箱36:1的减速比
-       cur_angle = robot_arm.left_arm[0].state.rad - left_arm_control[0].offset;
         //2006
-        // PID_Control2(robot_arm.gimbal.motor.Angle_DEG, //Angle_DEG是角度制,后续根据上位机要求考虑更改为弧度制
-        //     robot_arm.gimbal.offset * 0.0439453125f + 
-        //     gimbal_target_angle * 144.0f,    
-        //     &robot_arm.gimbal.pos_pid);
-        // PID_Control2(robot_arm.gimbal.motor.Speed, 
-        //     robot_arm.gimbal.pos_pid.pid_out,
-        //     &robot_arm.gimbal.vel_pid);
-        // if (cur_angle > 30.0f)   exp_speed = -200.0f;
-        // else if (cur_angle < -30.0f) exp_speed = 200.0f;
+        PID_Control2(robot_arm.gimbal.motor.Angle_DEG,
+            robot_arm.gimbal.offset * 0.0439453125f +
+            gimbal_target_angle * 144.0f,
+            &robot_arm.gimbal.pos_pid);
+        PID_Control2(robot_arm.gimbal.motor.Speed,
+            robot_arm.gimbal.pos_pid.pid_out,
+            &robot_arm.gimbal.vel_pid);
         
-        // PID_Control2(
-        //     robot_arm.gimbal.motor.Speed, 
-        //     exp_speed,
-        //     &robot_arm.gimbal.vel_pid);
-        // gimbal_current[2] = (int16_t)robot_arm.gimbal.vel_pid.pid_out;
+        gimbal_current[2] = (int16_t)robot_arm.gimbal.vel_pid.pid_out;
 
-        // if (!robot_arm.gimbal.ready)
-        //     MotorSend(robot_arm.gimbal.hcan, 0x200, stop_current);
-        // else
-        //     MotorSend(robot_arm.gimbal.hcan, 0x200, gimbal_current);
-        // vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+        if (!robot_arm.gimbal.ready)
+            MotorSend(robot_arm.gimbal.hcan, 0x200, stop_current);
+        else
+            MotorSend(robot_arm.gimbal.hcan, 0x200, gimbal_current);
       
         //灵足EL05
-       
-            RobStrideMotionControl(
-                &robot_arm.left_arm[0],
-                left_arm_control[0].torque,
-                left_arm_control[0].angle + left_arm_control[0].offset,
-                left_arm_control[0].omega,
-                left_arm_control[0].kp,
-                left_arm_control[0].kd);
-            RobStrideMotionControl(
-                &robot_arm.left_arm[1],
-                left_arm_control[1].torque,
-                left_arm_control[1].angle + left_arm_control[1].offset - (robot_arm.left_arm[0].state.rad - left_arm_control[0].offset),
-                left_arm_control[1].omega,
-                left_arm_control[1].kp,
-                left_arm_control[1].kd);
-            vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+        RobStrideMotionControl(
+            &robot_arm.left_arm[0],
+            left_arm_control[0].torque,
+            left_arm_control[0].rad + left_arm_control[0].offset,
+            left_arm_control[0].omega,
+            left_arm_control[0].kp,
+            left_arm_control[0].kd);
+        RobStrideMotionControl(
+            &robot_arm.left_arm[1],
+            left_arm_control[1].torque,
+            left_arm_control[1].rad + left_arm_control[1].offset - (robot_arm.left_arm[0].state.rad - left_arm_control[0].offset),
+            left_arm_control[1].omega,
+            left_arm_control[1].kp,
+            left_arm_control[1].kd);
+        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
 
-            RobStrideMotionControl(
-                &robot_arm.right_arm[0],
-                right_arm_control[0].torque,
-                right_arm_control[0].angle + right_arm_control[0].offset,
-                right_arm_control[0].omega,
-                right_arm_control[0].kp,
-                right_arm_control[0].kd);
-            RobStrideMotionControl(
-                &robot_arm.right_arm[1],
-                right_arm_control[1].torque,
-                right_arm_control[1].angle + right_arm_control[1].offset,
-                right_arm_control[1].omega,
-                right_arm_control[1].kp,
-                right_arm_control[1].kd);
-           
-            vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
-        
+        RobStrideMotionControl(
+            &robot_arm.right_arm[0],
+            right_arm_control[0].torque,
+            right_arm_control[0].rad + right_arm_control[0].offset,
+            right_arm_control[0].omega,
+            right_arm_control[0].kp,
+            right_arm_control[0].kd);
+        RobStrideMotionControl(
+            &robot_arm.right_arm[1],
+            right_arm_control[1].torque,
+            right_arm_control[1].rad + right_arm_control[1].offset,
+            right_arm_control[1].omega,
+            right_arm_control[1].kp,
+            right_arm_control[1].kd);
+        vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
     }
 }
 
