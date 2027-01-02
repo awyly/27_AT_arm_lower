@@ -138,6 +138,14 @@ void MotorRecvTask(void *pvParameters)
     }
 }
 
+void MotorSendTask(void *pvParameters)
+{
+    for(;;)
+    {
+        vTaskSuspend(NULL);
+    }
+}
+
 void MotorInit(void)
 {
     //ID为1代表大臂，为2代表小臂
@@ -166,6 +174,8 @@ void MotorInit(void)
         }
     }
 }
+
+float current_angle = 0.0f; //小臂向上位机反馈的几何位置:小臂状态-零位置 +（大臂转过角度）
 
 void MotorControlTask(void *pvParameters)
 {
@@ -205,6 +215,8 @@ void MotorControlTask(void *pvParameters)
             left_arm_control[1].kp,
             left_arm_control[1].kd);
         vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(1));
+        
+        current_angle = robot_arm.left_arm[1].state.rad - left_arm_control[1].offset + (robot_arm.left_arm[0].state.rad - left_arm_control[0].offset);
 
         RobStrideMotionControl(
             &robot_arm.right_arm[0],

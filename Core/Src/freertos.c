@@ -128,7 +128,7 @@ void StartDefaultTask(void const * argument)
   
   xTaskCreate(MotorControlTask,"Motor_Task",256,NULL,2,NULL);
   xTaskCreate(MotorRecvTask,"MotorRecv",128,NULL,1,NULL);
-
+  xTaskCreate(MotorSendTask,"MotorSend",128,NULL,1,NULL);
   vTaskDelete(NULL);
   /* USER CODE END StartDefaultTask */
 }

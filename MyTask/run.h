@@ -39,8 +39,10 @@ typedef struct
 
 extern volatile uint8_t usb_recv_timeout_flag;
 
-void MotorRecvTask(void *pvParameters);
+
 void MotorInit(void);
 void MotorControlTask(void *pvParameters);
+void MotorRecvTask(void *pvParameters);
+void MotorSendTask(void *pvParameters);
 
 #endif
