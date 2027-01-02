@@ -68,13 +68,14 @@ int16_t gimbal_current[4] = {0};
 int16_t stop_current[4] = {0};
 
 static SemaphoreHandle_t cdc_recv_semphr;
-static DataPacket_t arm_target;
-volatile uint8_t usb_recv_timeout = 0;
+static TargetPacket_t arm_target;
+volatile uint8_t usb_recv_timeout_flag = 0;
+volatile uint8_t usb_recv_timeout_count = 0;
 
 static void CDC_Recv_Cb(uint8_t *src, uint16_t size)
 {
-    const DataPacket_t *packet = (const DataPacket_t *)src;
-    if (size == sizeof(DataPacket_t) && packet->header == 0xAA && packet->tail == 0x55)
+    const TargetPacket_t *packet = (const TargetPacket_t *)src;
+    if (size == sizeof(TargetPacket_t) && packet->header == 0xAA && packet->tail == 0x55)
     {
         uint16_t checksum = 0;
         for (uint8_t i = 1; i <= 20; i++)
@@ -82,7 +83,7 @@ static void CDC_Recv_Cb(uint8_t *src, uint16_t size)
 
         if (checksum == packet->checksum)
         {
-            memcpy(&arm_target, src, sizeof(DataPacket_t));
+            memcpy(&arm_target, src, sizeof(TargetPacket_t));
             xSemaphoreGive(cdc_recv_semphr);
         }
     }
@@ -108,7 +109,8 @@ void MotorRecvTask(void *pvParameters)
             }
             limit(left_arm_control[1].rad, 0.75f, 0.0f);
             limit(right_arm_control[1].rad, 0.75f, 0.0f);
-            usb_recv_timeout = 0;
+            usb_recv_timeout_count = 0;
+            usb_recv_timeout_flag = 0;
             
             taskEXIT_CRITICAL();
             wait = pdMS_TO_TICKS(100);
@@ -117,15 +119,19 @@ void MotorRecvTask(void *pvParameters)
         {
             // 超时只锁存云台角度，保存各关节增益后切换至阻尼模式。
             taskENTER_CRITICAL();
-            gimbal_target_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f;
-            for (uint8_t i = 0; i < ARM_MOTOR_NUM; i++)
-            {
-                left_arm_control[i].kp = 0.0f;
-                left_arm_control[i].kd = EL05_DAMPING_KD;
-                right_arm_control[i].kp = 0.0f;
-                right_arm_control[i].kd = EL05_DAMPING_KD;
+            usb_recv_timeout_count++;
+            if ( usb_recv_timeout_count > 5)
+            {   
+                gimbal_target_angle = robot_arm.gimbal.actual_pos * 0.0439453125f / 144.0f;
+                for (uint8_t i = 0; i < ARM_MOTOR_NUM; i++)
+                {
+                    left_arm_control[i].kp = 0.0f;
+                    left_arm_control[i].kd = EL05_DAMPING_KD;
+                    right_arm_control[i].kp = 0.0f;
+                    right_arm_control[i].kd = EL05_DAMPING_KD;
+                }
+                usb_recv_timeout_flag = 1;
             }
-            usb_recv_timeout = 1;
             taskEXIT_CRITICAL();
             wait = portMAX_DELAY;
         }

@@ -16,7 +16,7 @@ typedef struct{
     float right_arm_rad[2];
     uint16_t checksum; // 5 个 float 的 20 字节累加和，小端，不含帧头和帧尾
     uint8_t tail;   //0x55
-} DataPacket_t;
+} TargetPacket_t;
 
 #pragma pack(pop)
 
@@ -37,7 +37,7 @@ typedef struct
 } RobotArm_t;
 
 
-extern volatile uint8_t usb_recv_timeout;
+extern volatile uint8_t usb_recv_timeout_flag;
 
 void MotorRecvTask(void *pvParameters);
 void MotorInit(void);
